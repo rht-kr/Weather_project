@@ -693,7 +693,14 @@ window.addEventListener("resize", () => {
   initSceneEntities();
 });
 
-resizeCanvas();
-initSceneEntities();
-requestAnimationFrame(renderFrame);
-searchCity(localStorage.getItem("weather3d-last-city") || "New Delhi");
+try {
+  resizeCanvas();
+  initSceneEntities();
+  requestAnimationFrame(renderFrame);
+} catch (error) {
+  console.error("3D canvas init failed:", error);
+}
+
+searchCity(localStorage.getItem("weather3d-last-city") || "New Delhi").catch((error) => {
+  showMessage(error?.message || "Could not load weather right now.", true);
+});
