@@ -170,6 +170,25 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sound-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chip-btn.is-active {
+  border-color: var(--accent);
+  background: rgba(56, 189, 248, 0.2);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.25);
+}
+
+.sound-volume {
+  width: 78px;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .chip-btn {

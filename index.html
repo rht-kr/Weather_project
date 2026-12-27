@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Weather Studio 3D</title>
-    <link rel="stylesheet" href="style.css?v=3d-2" />
+    <link rel="stylesheet" href="style.css?v=3d-3" />
   </head>
   <body data-theme="clear-day">
     <canvas id="weather-canvas" aria-hidden="true"></canvas>
@@ -19,6 +19,27 @@
         </div>
 
         <div class="topbar__controls">
+          <div class="sound-control">
+            <button
+              type="button"
+              class="chip-btn"
+              id="sound-btn"
+              title="Toggle ambient air & weather sound"
+              aria-pressed="false"
+            >
+              🔇 Air Sound
+            </button>
+            <input
+              type="range"
+              id="sound-volume"
+              class="sound-volume"
+              min="0"
+              max="100"
+              value="45"
+              aria-label="Ambient sound volume"
+              hidden
+            />
+          </div>
           <button
             type="button"
             class="chip-btn"
@@ -119,6 +140,6 @@
       </footer>
     </main>
 
-    <script src="script.js?v=3d-2"></script>
+    <script src="script.js?v=3d-3"></script>
   </body>
 </html>

@@ -5,6 +5,8 @@ const formEl = document.getElementById("weather-form");
 const cityInputEl = document.getElementById("city-input");
 const submitBtn = document.getElementById("submit-btn");
 const geoBtn = document.getElementById("geo-btn");
+const soundBtn = document.getElementById("sound-btn");
+const soundVolumeEl = document.getElementById("sound-volume");
 const suggestionsEl = document.getElementById("suggestions");
 
 const cardEl = document.getElementById("weather-card");
@@ -36,6 +38,8 @@ const state = {
   boltPath: null,
   nextBoltAt: 0,
   searchTimer: null,
+  soundOn: false,
+  audio: null,
 };
 
 const WMO_WEATHER = {
@@ -108,6 +112,150 @@ const applyTheme = () => {
     emblemEl.textContent = c.is_day ? info.dayIcon : info.nightIcon;
   }
   initSceneEntities();
+  updateAudioScene();
+};
+
+/* --- Web Audio Ambient Air & Weather Sound Engine --- */
+const ensureAudio = () => {
+  if (state.audio) return state.audio;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+
+  const ac = new AudioCtx();
+  const bufferSize = ac.sampleRate * 3;
+  const pinkBuffer = ac.createBuffer(1, bufferSize, ac.sampleRate);
+  const data = pinkBuffer.getChannelData(0);
+  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+  for (let i = 0; i < bufferSize; i++) {
+    const white = Math.random() * 2 - 1;
+    b0 = 0.99886 * b0 + white * 0.0555179;
+    b1 = 0.99332 * b1 + white * 0.0750759;
+    b2 = 0.96900 * b2 + white * 0.1538520;
+    b3 = 0.86650 * b3 + white * 0.3104856;
+    b4 = 0.55000 * b4 + white * 0.5329522;
+    b5 = -0.7616 * b5 - white * 0.0168980;
+    data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.05;
+    b6 = white * 0.115926;
+  }
+
+  const master = ac.createGain();
+  master.gain.value = 0;
+  master.connect(ac.destination);
+
+  // Air / Wind layer (slowly sweeping bandpass noise)
+  const windSrc = ac.createBufferSource();
+  windSrc.buffer = pinkBuffer;
+  windSrc.loop = true;
+
+  const windFilter = ac.createBiquadFilter();
+  windFilter.type = "bandpass";
+  windFilter.frequency.value = 380;
+  windFilter.Q.value = 1.4;
+
+  const windLfo = ac.createOscillator();
+  const windLfoGain = ac.createGain();
+  windLfo.type = "sine";
+  windLfo.frequency.value = 0.14;
+  windLfoGain.gain.value = 180;
+  windLfo.connect(windLfoGain);
+  windLfoGain.connect(windFilter.frequency);
+
+  const windGain = ac.createGain();
+  windGain.gain.value = 0.6;
+
+  windSrc.connect(windFilter);
+  windFilter.connect(windGain);
+  windGain.connect(master);
+
+  // Rain layer (higher frequency filtered noise)
+  const rainSrc = ac.createBufferSource();
+  rainSrc.buffer = pinkBuffer;
+  rainSrc.loop = true;
+
+  const rainFilter = ac.createBiquadFilter();
+  rainFilter.type = "highpass";
+  rainFilter.frequency.value = 950;
+
+  const rainGain = ac.createGain();
+  rainGain.gain.value = 0;
+
+  rainSrc.connect(rainFilter);
+  rainFilter.connect(rainGain);
+  rainGain.connect(master);
+
+  windSrc.start();
+  rainSrc.start();
+  windLfo.start();
+
+  state.audio = { ac, master, windFilter, windGain, windLfo, windLfoGain, rainGain, pinkBuffer };
+  return state.audio;
+};
+
+const playThunder = () => {
+  if (!state.soundOn || !state.audio) return;
+  const { ac, master, pinkBuffer } = state.audio;
+  const now = ac.currentTime;
+  const src = ac.createBufferSource();
+  src.buffer = pinkBuffer;
+
+  const filter = ac.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(160, now);
+  filter.frequency.exponentialRampToValueAtTime(48, now + 2.4);
+
+  const gain = ac.createGain();
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.linearRampToValueAtTime(0.95, now + 0.18);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 2.8);
+
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(master);
+  src.start(now);
+  src.stop(now + 2.9);
+};
+
+const updateAudioScene = () => {
+  if (!state.audio) return;
+  const { ac, master, windFilter, windGain, windLfo, windLfoGain, rainGain } = state.audio;
+  const now = ac.currentTime;
+  const mood = activeMood();
+  const liveWind = state.lastPayload?.weather?.current?.wind_speed_10m ?? 3.5;
+  const windFactor = Math.max(0.7, Math.min(1.6, liveWind / 4.5));
+  const userVol = Number(soundVolumeEl?.value ?? 45) / 100;
+
+  let wGain = 0.55 * windFactor;
+  let wFreq = 320 + liveWind * 28;
+  let wLfoRate = 0.12 + Math.min(liveWind, 12) * 0.012;
+  let rGain = 0;
+
+  if (mood === "rain") {
+    wGain = 0.5 * windFactor;
+    wFreq = 420;
+    rGain = 0.55;
+  } else if (mood === "storm") {
+    wGain = 0.85 * windFactor;
+    wFreq = 540;
+    wLfoRate = 0.24;
+    rGain = 0.8;
+  } else if (mood === "snow") {
+    wGain = 0.45;
+    wFreq = 620;
+    wLfoRate = 0.09;
+    rGain = 0;
+  } else if (mood === "clear-night") {
+    wGain = 0.36;
+    wFreq = 260;
+    wLfoRate = 0.08;
+    rGain = 0;
+  }
+
+  windGain.gain.setTargetAtTime(wGain, now, 0.35);
+  windFilter.frequency.setTargetAtTime(Math.min(wFreq, 900), now, 0.4);
+  windLfo.frequency.setTargetAtTime(wLfoRate, now, 0.4);
+  windLfoGain.gain.setTargetAtTime(mood === "storm" ? 240 : 140, now, 0.4);
+  rainGain.gain.setTargetAtTime(rGain, now, 0.35);
+  master.gain.setTargetAtTime(state.soundOn ? userVol : 0, now, 0.25);
 };
 
 /* --- 3D Atmosphere Canvas Engine --- */
@@ -308,6 +456,7 @@ const renderFrame = (now) => {
   if (mood === "storm" && !prefersReducedMotion) {
     if (now >= state.nextBoltAt) {
       spawnBolt(w, h);
+      playThunder();
       state.nextBoltAt = now + 2600 + Math.random() * 4500;
     }
     if (state.lightningAlpha > 0.01) {
@@ -666,6 +815,27 @@ document.querySelectorAll(".mood-btn").forEach((btn) => {
     document.querySelectorAll(".mood-btn").forEach((b) => b.classList.toggle("is-active", b === btn));
     applyTheme();
   });
+});
+
+soundBtn.addEventListener("click", async () => {
+  const audio = ensureAudio();
+  if (!audio) {
+    soundBtn.textContent = "No Audio";
+    return;
+  }
+  if (audio.ac.state === "suspended") {
+    await audio.ac.resume().catch(() => {});
+  }
+  state.soundOn = !state.soundOn;
+  soundBtn.classList.toggle("is-active", state.soundOn);
+  soundBtn.setAttribute("aria-pressed", String(state.soundOn));
+  soundBtn.textContent = state.soundOn ? "🔊 Air On" : "🔇 Air Sound";
+  soundVolumeEl.hidden = !state.soundOn;
+  updateAudioScene();
+});
+
+soundVolumeEl.addEventListener("input", () => {
+  updateAudioScene();
 });
 
 geoBtn.addEventListener("click", () => {
